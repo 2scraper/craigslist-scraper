@@ -34,14 +34,145 @@ Two and a half seconds, no key, no proxy, no account.
 
 ---
 
+## Example output
+
+A row from `sample_output.json`:
+
+```json
+{
+  "source": "craigslist.org",
+  "scraped_at": "2026-09-14T13:52:07.125088+00:00",
+  "url": "https://www.craigslist.org/view/d/flushing-fully-serviced-pre-owned/1yTKyWioo6fXG76Mntgoxg",
+  "sku": "1yTKyWioo6fXG76Mntgoxg",
+  "title": "Fully Serviced Pre-owned Raleigh M50 DX Aluminum Mountain Bike",
+  "brand": null,
+  "price": 250.0,
+  "currency": "USD",
+  "original_price": null,
+  "discount_pct": null,
+  "rating": null,
+  "review_count": null,
+  "in_stock": null,
+  "image_url": "https://images.craigslist.org/01212_dLSOpjCAjJs_0CI0lN_600x450.jpg",
+  "category": "for sale",
+  "price_source": "jsonld",
+  "page": 1,
+  "position": 1,
+  "post_id": null,
+  "area": "newyork",
+  "location": "queens",
+  "region": "NY",
+  "latitude": 40.7605985603477,
+  "longitude": -73.7967995699928,
+  "image_count": 1,
+  "body": null,
+  "attributes": null,
+  "images": null,
+  "posted_at": null,
+  "updated_at": null
+}
+```
+
+Full sample: [sample_output.json](sample_output.json) · 12 rows, 30 columns, collected 2026-09-14 (New York, for sale, one batch). The body, attributes, images and timestamps are filled by `--mode posting`.
+
+## Requirements and access
+
+| | |
+|---|---|
+| Runtime | Python 3.9 or newer; Playwright with its Chromium (primary); Selenium or pyppeteer as alternatives, or the Scraper API client with no browser — one engine per virtualenv |
+| Coverage | Craigslist result lists and adverts across all 714 areas the site publishes: title, price, area, location and coordinates, plus body text, attributes, images and timestamps per advert. The currency follows the area (USD, CAD, EUR, JPY, MXN). See [Coverage and limitations](#coverage-and-limitations) |
+| Required for the documented scenario | **Nothing.** No key, no proxy, no account, no `.env` |
+| From a server (datacentre address) | Served: a datacentre address in Germany got the full New York for-sale listing on 2026-09-14, a Hetzner address on 2026-12-02, and the weekly canary runs on a GitHub runner with no proxy. No challenge of any kind appeared |
+| Optional: a proxy | `--proxy`: a chosen exit country, and volume spread across many addresses |
+| Optional: 2Captcha Scraping Browser API | `--cdp-endpoint`: a remote browser you do not run or patch, with a persistent profile. Over it, pyppeteer reads the served list (352 rows); Playwright and Selenium read the rendered grid (about 200) |
+| Optional: 2Captcha Scraper API | `scraper_api_client.py`: no browser at all — 350 rows in about 5 s for $0.0005 on one fetch; it cannot walk past the first batch |
+| Optional: fingerprint | `--fingerprint`: a consistent device identity across runs |
+| Captcha solving | Nothing here today: no captcha or bot-manager marker in 22 captures across six categories and five locales (2026-09-14). It stays wired in case one is switched on |
+| Measured | 2026-12-02 at commit `da43d78`, a Hetzner datacentre address, no credentials; first on 2026-09-14. See [Verification](#verification) |
+
+## Quick start
+
+```bash
+git clone https://github.com/2scraper/craigslist-scraper
+cd craigslist-scraper
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt -r requirements-playwright.txt
+playwright install chromium
+
+python3 playwright_scraper.py \
+    --url "https://www.craigslist.org/search/area/newyork?cat=sss" \
+    --format both
+```
+
+No key, no proxy, no account, no `.env`. One batch is the smallest unit:
+about 290 to 360 rows on a large area.
+
+It writes three files to the current directory (`--out` names them):
+
+* `craigslist_products.json` and `craigslist_products.csv` — one row per
+  advert;
+* `craigslist_products.meta.json` — `status`, `stop_reason` and which
+  batches failed.
+
+If the run does not end with exit 0:
+
+* **exit 3, blocked** — not seen on this site in any measured run. Re-run
+  with `--dump-html` and look at the saved page.
+* **exit 4, zero rows** — often an area landing page: `/area/newyork` has
+  category links and no results; a result list looks like
+  `/search/area/newyork?cat=sss`.
+* **exit 5 or 6, not obtained or partial** — 5: the content was never
+  obtained (a navigation that timed out or came back empty, a dead or
+  unauthenticated proxy, a remote API error); 6: partial. See
+  [Usage](#usage).
+
+Setup, `.env` and exit codes for the whole family:
+[How to run the 2scraper scrapers](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers).
+
+## Coverage and limitations
+
+- **One URL tops out at 10,000 results.** Narrow it with the site's own
+  filters (a price band, `postedToday`, a query) and fetch each narrowed URL.
+- **There are no pages**: `?page=2` returns the same response, so
+  `--pages` walks the rendered list and `--concurrency` stays at 1.
+- **Jobs, services and community publish no structured data**, so their
+  `currency` is `null`.
+- **Coordinates are `null` outside North America**: the site publishes a
+  `0, 0` placeholder there.
+- **A busy area turns over in hours**: two New York runs two hours apart
+  shared no ids, so diff at short intervals.
+- **No seller name, rating, review count, stock state or was-price**: the
+  site publishes none, and those columns stay `null`.
+
+See [Traps that look like bugs](#traps-that-look-like-bugs).
+
+## Examples
+
+- [Craigslist scraper on 2scraper.com](https://2scraper.com/scrapers/craigslist-scraper/) — what it collects, requirements and related scrapers on one page.
+- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+<!-- guide link when published -->
+
+Commands for walking three batches, one advert and a price band are under
+[Usage](#usage).
+
+## Verification
+
+| Date, commit | Check | Conditions | Result |
+|---|---|---|---|
+| 2026-12-02, `da43d78` | Quick start install | a fresh virtualenv, Python 3.13, `requirements.txt` + `requirements-playwright.txt` (Playwright 1.65.3) | installs; every flag in the Quick start command is in `--help` |
+| 2026-12-02, `da43d78` | Quick start, as written above | headless Playwright, no key, proxy, account or `.env`, one Hetzner datacentre address | **289 rows**, 286 priced (210 of them from the page's JSON-LD), `status: complete`, exit 0; the same 30 columns in the same order as `sample_output.json` |
+| 2026-12-02, `da43d78` | Offline suite | `smoke_test.py`, `.github/ci_checks.py` and `pytest`, core requirements only | passed |
+| 2026-09-14 | Access and every path, live | a datacentre address in Germany, no proxy or key; a US residential exit for the currency check | the New York listing served with no challenge; `--pages 3` walked 1,091 rows; the Scraper API returned 350 rows in about 5 s; no captcha marker in 22 captures. See [Measured, 2026-09-14](#measured-2026-09-14) |
+| 2026-10-15 to 2026-11-30 | [Canary](https://github.com/2scraper/craigslist-scraper/actions/workflows/canary.yml), weekly | a GitHub runner, no proxy (the `CRAIGSLIST_PROXY` secret is not set): `--pages 3` on New York for sale, then one served batch | green on every run; the last: 1,000 rows and 322 rows, both `complete` |
+
 ## Do I need anything to run this?
 
 **No.** Measured 2026-09-14: a datacentre address in Germany, with no proxy
 and no key, was served the full New York for-sale listing — 536,962 bytes,
 296 results — and no challenge of any kind appeared. Across 22 captures
-covering six categories and five locales there were zero reCAPTCHA, hCaptcha,
-Turnstile, DataDome, PerimeterX, Incapsula, Akamai and AWS WAF markers, and
-the word "captcha" does not appear on any of them.
+covering six categories and five locales there was no marker of any captcha
+or bot-manager vendor checked, and the word "captcha" does not appear on any
+of them.
 
 So this is one of the sites in this family where the paid products are
 genuinely optional. What they buy, when you want it:
@@ -315,9 +446,70 @@ broker's name and licence numbers replaced by placeholders that show.
 
 ---
 
-## Guides
+## FAQ
 
-- [How to run the 2scraper scrapers: setup, proxies, exit codes and access modes](https://2captcha.com/h/how-to-run-2scraper-open-source-scrapers) — installation, `.env`, `.meta.json` for the whole family.
+### Does Craigslist have a public API?
+
+This repository does not use one. Craigslist serves a complete result list
+in the first response, with a JSON-LD `ItemList` beside it carrying
+structured price, currency, coordinates and images; a single-batch run
+reads both with JavaScript switched off. See
+[How it reads the page](#how-it-reads-the-page).
+
+### Is there a Craigslist scraper API?
+
+No hosted API: this is a command-line tool you run yourself, and one command
+writes the rows to JSON or CSV with a `.meta.json` file beside them that
+records whether the run completed. To run it on a schedule, put the
+[Quick start](#quick-start) command in cron or a CI job.
+
+### Do I need a key or a proxy?
+
+No. On 2026-09-14 a datacentre address in Germany with no proxy and no key
+was served the full New York for-sale listing, on 2026-12-02 the Quick
+start returned 289 rows from a Hetzner server with neither, and the weekly
+canary runs on a GitHub runner with no proxy. A proxy buys a chosen exit
+country and volume, not access.
+
+### Is it legal to scrape craigslist.org?
+
+This is not legal advice. Scraping public pages is permitted in many
+jurisdictions, but Craigslist's terms of use, copyright and data-protection
+law differ between countries, and an advert's body can carry a seller's
+phone number. The tool reads public result lists and adverts and does not
+log in. Keep the request rate low and do not collect personal data without
+a lawful basis.
+
+### Why does Craigslist block headless browsers or datacenter IPs?
+
+In every measured run it did not: a datacentre address in Germany, a
+Hetzner server and a GitHub runner were all served, and 22 captures across
+six categories and five locales carried no captcha or bot-manager marker.
+If a block ever appears, the run reports it as exit 3 rather than as an
+empty result.
+
+### How do I run the Craigslist scraper on a server?
+
+Exactly as in the [Quick start](#quick-start): headless is the default, and
+no display, key, proxy or `.env` is needed; the weekly canary runs a
+three-batch walk that way on a GitHub runner. For many areas or categories,
+run one narrowed URL per job. Branch on the exit code and on `status` in
+the `.meta.json`.
+
+### What fields does the scraper return?
+
+30 columns per advert, in the same order in JSON and CSV: `sku`, `url`,
+`title`, `price`, `currency`, `price_source`, `image_url`, `category`,
+`area`, `location`, `region`, `latitude`, `longitude` and `image_count`,
+and with `--mode posting` the `body`, `attributes`, `images`, `post_id`,
+`posted_at` and `updated_at`. Six columns the site never publishes stay
+`null`. See [What you get](#what-you-get).
+
+### How often does it break when craigslist.org changes?
+
+A weekly canary walks three batches of New York for sale and checks one
+served batch from a GitHub runner with no proxy; it was green on every run
+from 2026-10-15 to 2026-11-30.
 
 ## Related scrapers
 
